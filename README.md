@@ -8,7 +8,7 @@ Plan one-way or round trips for a manager, booker, supplier, or a booker followe
 
 ## Run the app
 
-Install the .NET 10 SDK and extract the project. Open a terminal in the folder containing `RoutePlanner.csproj`. The first restore downloads the database drivers.
+Install the .NET 9 or 10 SDK and extract the project. Open a terminal in the folder containing `RoutePlanner.csproj`. The first restore downloads the database drivers.
 
 ```sh
 dotnet restore
