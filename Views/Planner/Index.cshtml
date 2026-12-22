@@ -1,0 +1,326 @@
+@model RoutePlanner.Models.PlannerPage
+@using System.Globalization
+@using System.Text.Json
+@{
+    Layout = null;
+    var input = Model.Input;
+    var result = Model.Result;
+    bool isPaired = input.IsPaired;
+    var invariant = CultureInfo.InvariantCulture;
+    string Number(decimal value, string format) => value.ToString(format, invariant);
+    string Money(decimal value) => "Rs " + Number(value, "N2");
+    string Distance(long metres) => Number(metres / 1000m, "N3");
+    bool HubSelected(string name)
+    {
+        foreach (var selected in input.Hubs)
+            if (selected == name) return true;
+        return false;
+    }
+    var locations = new object[Model.Locations.Length];
+    for (int i = 0; i < locations.Length; i++)
+    {
+        var location = Model.Locations[i];
+        locations[i] = new { id = location.Id, name = location.Name, hub = location.Hub, branch = location.IsBranch };
+    }
+    var clientData = new
+    {
+        locations,
+        start = input.Start, end = input.End, required = input.Required,
+        ruleKind = input.RuleKind, ruleBefore = input.RuleBefore, ruleAfter = input.RuleAfter,
+        vehicles = Model.Vehicles, averages = Model.VehicleAverages,
+        saveRates = result is not null && Context.Request.Method == "POST",
+        loadRates = Context.Request.Method == "GET"
+    };
+    string AlgorithmName(string name) => name == "floyd" ? "Floyd–Warshall" : "Dijkstra";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#183d32" />
+    <title>Route planner · Distribution desk</title>
+    <link rel="stylesheet" href="/route-planner.css" />
+    <link rel="stylesheet" href="/network-diagram.css" />
+    <link rel="stylesheet" href="/leg-rankings.css" />
+    <script src="/network-layout.js" defer></script>
+    <script src="/network-diagram.js" defer></script>
+    <script src="/route-planner.js" defer></script>
+    <script src="/distance-limit.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+    <div class="shell topbar-inner">
+        <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Distribution desk</div>
+        <span class="topbar-meta">Pakistan distribution network</span>
+    </div>
+</header>
+<main class="shell">
+    <div class="page-heading">
+        <div><h1>Route planner</h1><p>Plan branch and customer visits and estimate the fuel needed for the trip.</p></div>
+        <span class="network-meta"><span class="status-dot"></span>@Model.Hubs.Length hubs <span aria-hidden="true">·</span> @Model.Locations.Length.ToString("N0", invariant) locations</span>
+    </div>
+    @if (Model.Error is { Length: > 0 })
+    {
+        <div role="alert" id="planner-error"><strong>Check your trip settings</strong><span>@Model.Error</span></div>
+    }
+    <div class="workspace">
+        <form action="/" method="post" class="config card" id="route-form">
+            @Html.AntiForgeryToken()
+            <div class="panel-header"><h2>Trip settings</h2></div>
+            <section class="form-section">
+                <h3>Visit area</h3>
+                <div class="fields">
+                    <div class="field">
+                        <span id="hubs-label" class="label">Distribution hubs</span>
+                        <details id="hub-menu" class="popup" data-popup>
+                            <summary aria-labelledby="hubs-label hub-summary"><span id="hub-summary">Choose hubs</span></summary>
+                            <div class="popup-body">
+                                <button type="button" id="all-hubs" class="text-button">Use all hubs</button>
+                                @foreach (var hub in Model.Hubs)
+                                {
+                                    <label class="choice"><input type="checkbox" name="Hubs" value="@hub" checked="@(HubSelected(hub))" />@hub</label>
+                                }
+                            </div>
+                        </details>
+                        <small>Choose one for intracity or several for intercity. An empty selection includes all hubs.</small>
+                    </div>
+                    <label class="field"><span>Location types</span>
+                        <select name="Kind" id="kind">
+                            <option value="mixed" selected="@(input.Kind == "mixed")">Branches and customers</option>
+                            <option value="branches" selected="@(input.Kind == "branches")">Branches only</option>
+                            <option value="customers" selected="@(input.Kind == "customers")">Customers only</option>
+                        </select>
+                    </label>
+                </div>
+            </section>
+            <section class="form-section">
+                <h3>Stops and order</h3>
+                <div class="field"><span class="label" id="trip-type">Trip type</span>
+                    <div class="segments" role="group" aria-labelledby="trip-type">
+                        <label><input type="radio" name="RoundTrip" value="false" checked="@(!input.RoundTrip)" /><span>One way</span></label>
+                        <label><input type="radio" name="RoundTrip" value="true" checked="@(input.RoundTrip)" /><span>Round trip</span></label>
+                    </div>
+                </div>
+                <label class="field spaced" id="endpoint-filter-field"><span>Find start or end locations</span>
+                    <input type="search" id="endpoint-search" placeholder="Filter by ID, name or hub" autocomplete="off" />
+                </label>
+                <div class="fields spaced">
+                    <label class="field"><span>Start location</span><select id="start" name="Start" required></select></label>
+                    <label class="field"><span>End location</span><select id="end" name="End"></select><small id="return-note" hidden>Returns to the start location.</small></label>
+                </div>
+                <div class="field spaced"><label for="mode">Visits to include</label>
+                    <select name="Mode" id="mode">
+                        <option value="selected" selected="@(input.Mode != "all")">Selected stops</option>
+                        <option value="all" selected="@(input.Mode == "all")">Every eligible location</option>
+                    </select>
+                </div>
+                <div class="field spaced" id="stop-field">
+                    <span class="label" id="stop-label">Required stops</span>
+                    <details id="stop-menu" class="popup" data-popup>
+                        <summary aria-labelledby="stop-label stop-summary"><span id="stop-summary">Choose stops</span></summary>
+                        <div class="popup-body">
+                            <input type="search" id="stop-search" placeholder="Find by ID, name or hub" aria-label="Find required stops" autocomplete="off" />
+                            <div id="stop-options"></div>
+                            <small id="matches" class="match-count" aria-live="polite"></small>
+                        </div>
+                    </details>
+                    <div id="stop-chips" class="chips"></div>
+                </div>
+                <p class="scope-note" id="all-note" hidden></p>
+                <div class="rule-head"><h4>Visit exceptions</h4><button type="button" id="add-rule" class="text-button"><span aria-hidden="true">＋</span> Add rule</button></div>
+                <div id="rules"></div>
+                <small class="rule-hint">Set the order of service visits, including which stop to visit last.</small>
+            </section>
+            <section class="form-section">
+                <h3>Vehicle and costs</h3>
+                <div class="fields">
+                    <label class="field"><span>Person visiting</span><select name="Role" id="role">
+                        @foreach (var role in new[] { "Manager", "Booker", "Supplier" })
+                        {
+                            <option value="@role" selected="@(input.Role == role)">@role</option>
+                        }
+                        <option value="BookerSupplier" selected="@isPaired">Booker + supplier</option>
+                    </select></label>
+                    <label class="field"><span>Shortest-path algorithm</span><select name="Algorithm" id="algorithm">
+                        @if (!input.UsesReturnAlgorithm)
+                        {
+                            <option value="dijkstra" selected="@(input.Algorithm != "floyd")">Dijkstra</option>
+                        }
+                        <option value="floyd" selected="@(input.Algorithm == "floyd")">Floyd–Warshall</option>
+                    </select></label>
+                </div>
+                <fieldset class="traveler-fields">
+                    <legend id="booker-heading" hidden="@(!isPaired)">Booker · booking visit</legend>
+                    <div class="fields">
+                        <label class="field"><span>Vehicle</span><select name="Vehicle" id="vehicle">
+                            @foreach (var vehicle in Model.Vehicles)
+                            {
+                                <option value="@vehicle" selected="@(input.Vehicle == vehicle)">@vehicle</option>
+                            }
+                        </select></label>
+                        <label class="field"><span>Fuel efficiency</span><span class="numeric"><input name="Efficiency" id="efficiency" type="number" min="0.000001" step="any" value="@Number(input.Efficiency, "G29")" required /><span>km/L</span></span></label>
+                        <label class="field"><span>Fuel price</span><span class="numeric"><input name="FuelPrice" id="fuel-price" type="number" min="0.000001" step="any" value="@Number(input.FuelPrice, "G29")" required /><span>Rs/L</span></span></label>
+                        <label class="field"><span>Inventory value</span><span class="numeric"><input name="Inventory" id="inventory" type="number" min="0" step="any" value="@Number(isPaired ? 0 : input.Inventory, "G29")" readonly="@isPaired" required /><span>Rs</span></span><small id="booker-inventory-note" hidden="@(!isPaired)">The booker carries no inventory.</small></label>
+                    </div>
+                </fieldset>
+                <fieldset id="supplier-fields" class="traveler-fields" hidden="@(!isPaired)" disabled="@(!isPaired)">
+                    <legend>Supplier · delivery visit</legend>
+                    <div class="fields">
+                        <label class="field"><span>Vehicle</span><select name="SupplierVehicle" id="supplier-vehicle">
+                            @foreach (var vehicle in Model.Vehicles)
+                            {
+                                <option value="@vehicle" selected="@(input.SupplierVehicle == vehicle)">@vehicle</option>
+                            }
+                        </select></label>
+                        <label class="field"><span>Fuel efficiency</span><span class="numeric"><input name="SupplierEfficiency" id="supplier-efficiency" type="number" min="0.000001" step="any" value="@Number(input.SupplierEfficiency, "G29")" required /><span>km/L</span></span></label>
+                        <label class="field"><span>Fuel price</span><span class="numeric"><input name="SupplierFuelPrice" id="supplier-fuel-price" type="number" min="0.000001" step="any" value="@Number(input.SupplierFuelPrice, "G29")" required /><span>Rs/L</span></span></label>
+                        <label class="field"><span>Inventory value</span><span class="numeric"><input name="SupplierInventory" id="supplier-inventory" type="number" min="0" step="any" value="@Number(input.SupplierInventory, "G29")" required /><span>Rs</span></span></label>
+                    </div>
+                </fieldset>
+                <fieldset id="return-fields" class="traveler-fields return-fields" hidden="@(!isPaired || input.RoundTrip)" disabled="@(!isPaired || input.RoundTrip)">
+                    <legend>Return after the last visit</legend>
+                    <p class="muted">Both follow the selected visit order. Choose who also travels back to the start.</p>
+                    <div class="return-choices">
+                        <label class="choice"><input name="BookerReturn" id="booker-return" type="checkbox" value="true" checked="@input.BookerReturn" />Booker returns</label>
+                        <label class="choice"><input name="SupplierReturn" id="supplier-return" type="checkbox" value="true" checked="@input.SupplierReturn" />Supplier returns</label>
+                    </div>
+                </fieldset>
+                <p id="paired-round-note" class="scope-note" hidden="@(!isPaired || !input.RoundTrip)">The selected round trip includes the return to start for both travelers.</p>
+                <small class="cost-note" id="rate-note" aria-live="polite">Initial fuel values are illustrative. Your last calculated efficiency and price for each vehicle are saved in this browser.</small>
+            </section>
+            <div class="submit-row"><button class="primary-button" type="submit">Calculate route</button></div>
+            <noscript><div class="scope-note">Enable JavaScript to use the location and visit selectors.</div></noscript>
+        </form>
+        <aside class="results" aria-label="Trip results">
+            @if (result is not null)
+            {
+                <section class="overview card" aria-labelledby="result-title">
+                    @{ var executionMilliseconds = result.AlgorithmDuration.TotalMilliseconds.ToString("0.####", invariant); }
+                    <div class="overview-header"><h2 id="result-title">Route estimate</h2><span class="algorithm-tag">@AlgorithmName(input.Algorithm)</span></div>
+                    <div class="distance-label">@(isPaired ? "Shared itinerary distance" : "Total distance")</div>
+                    <div class="distance-value"><strong id="total-distance">@Distance(result.Metres)</strong><span>km</span></div>
+                    <p class="estimate-meta">Algorithm execution time <strong><data id="algorithm-duration" value="@executionMilliseconds">@executionMilliseconds</data> ms</strong></p>
+                    <div class="estimate-meta">
+                        <span>@(input.RoundTrip ? "Round trip" : isPaired ? "One-way itinerary" : "One way")</span>
+                        @if (isPaired)
+                        {
+                            <span>Booker then supplier</span>
+                        }
+                        else
+                        {
+                            <span>@input.Role</span><span>@input.Vehicle</span>
+                        }
+                    </div>
+                    @if (result.Paired?.ReturnLeg is { } extraLeg)
+                    {
+                        <a class="estimate-return-link" href="#pair-return-info">@(input.BookerReturn && input.SupplierReturn ? "Both travelers" : input.BookerReturn ? "Booker" : "Supplier") · @Distance(extraLeg.Metres) km return after the shared itinerary</a>
+                    }
+                </section>
+                <p class="stale-note" id="stale-note" role="status" hidden>Settings have changed. Calculate again to update this estimate.</p>
+                @await Html.PartialAsync("_NetworkDiagram", Model)
+                @await Html.PartialAsync("_LegRankings", Model)
+                @await Html.PartialAsync("_Complexity", Model)
+                <section class="card itinerary-card">
+                    <div class="panel-header"><h2>Visit order</h2><span class="muted">@result.Legs.Length @(result.Legs.Length == 1 ? "leg" : "legs")</span></div>
+                    <p class="method-note">@(result.Complexity.FixedOrder && result.Legs.Length > 0 ? "The endpoints and visit rules fix this order." : result.Exact || result.Complexity.LowerBoundMetres == result.Metres ? "Exact minimum for the selected stops and rules." : "Heuristic visit order for this stop set. A shorter order may exist.")</p>
+                    <ol id="itinerary">
+                    @for (var index = 0; index < result.Stops.Length; index++)
+                    {
+                        var stop = result.Stops[index];
+                        var isFirst = index == 0;
+                        var isLast = index == result.Stops.Length - 1;
+                        <li data-location="@stop.Id" class="@(isFirst || isLast ? "endpoint" : "")">
+                            <span class="timeline-marker" aria-hidden="true"></span>
+                            <div class="timeline-line"><span class="loc-id">@stop.Id</span><strong>@stop.Name</strong>
+                            @if (isFirst || isLast) { <span class="order-label">@(isFirst ? "Start" : input.RoundTrip ? "Return" : "End")</span> }
+                            </div>
+                            <div class="stop-meta">@stop.Hub <span>·</span> @(stop.IsBranch ? "Branch" : "Customer")</div>
+                            @if (index < result.Legs.Length)
+                            {
+                                var leg = result.Legs[index];
+                                <div class="leg-distance">@Distance(leg.Metres) km to next visit</div>
+                                @if (leg.Path.Length > 2)
+                                {
+                                    <details class="transit-list"><summary>Transit locations (@(leg.Path.Length - 2))</summary>
+                                        <ul>
+                                        @for (var k = 1; k + 1 < leg.Path.Length; k++)
+                                        {
+                                            <li>@leg.Path[k].Id · @leg.Path[k].Name</li>
+                                        }
+                                        </ul>
+                                    </details>
+                                }
+                            }
+                        </li>
+                    }
+                    </ol>
+                </section>
+                @if (result.Paired is { } pair)
+                {
+                    <section class="costs card paired-costs" aria-labelledby="paired-costs-title">
+                        <div class="panel-header"><h2 id="paired-costs-title">Booking and delivery costs</h2><span class="muted">PKR</span></div>
+                        <table class="traveler-comparison" aria-labelledby="paired-costs-title">
+                            <thead><tr><td></td><th scope="col">Booker</th><th scope="col">Supplier</th></tr></thead>
+                            <tbody>
+                                <tr><th scope="row">Vehicle</th><td>@pair.Booker.Vehicle</td><td>@pair.Supplier.Vehicle</td></tr>
+                                <tr><th scope="row">Return to start</th><td>@(pair.Booker.ReturnsToStart ? "Yes" : "No")</td><td>@(pair.Supplier.ReturnsToStart ? "Yes" : "No")</td></tr>
+                                <tr><th scope="row">Distance (km)</th><td id="booker-distance">@Distance(pair.Booker.Metres)</td><td id="supplier-distance">@Distance(pair.Supplier.Metres)</td></tr>
+                                <tr><th scope="row">Efficiency (km/L)</th><td>@Number(pair.Booker.Efficiency, "G29")</td><td>@Number(pair.Supplier.Efficiency, "G29")</td></tr>
+                                <tr><th scope="row">Fuel price (Rs/L)</th><td>@Number(pair.Booker.FuelPrice, "G29")</td><td>@Number(pair.Supplier.FuelPrice, "G29")</td></tr>
+                                <tr><th scope="row">Estimated fuel (L)</th><td id="booker-litres">@Number(pair.Booker.Litres, "N3")</td><td id="supplier-litres">@Number(pair.Supplier.Litres, "N3")</td></tr>
+                                <tr><th scope="row">Fuel cost</th><td id="booker-fuel-cost">@Money(pair.Booker.FuelCost)</td><td id="supplier-fuel-cost">@Money(pair.Supplier.FuelCost)</td></tr>
+                                <tr><th scope="row">Inventory value</th><td id="booker-inventory">@Money(pair.Booker.Inventory)</td><td id="supplier-inventory-value">@Money(pair.Supplier.Inventory)</td></tr>
+                                <tr class="traveler-subtotal"><th scope="row">Fuel + inventory</th><td id="booker-total">@Money(pair.Booker.Total)</td><td id="supplier-total">@Money(pair.Supplier.Total)</td></tr>
+                            </tbody>
+                        </table>
+                        @if (pair.ReturnLeg is { } returnLeg)
+                        {
+                            <details class="paired-return" id="pair-return-info">
+                                <summary>Return leg · @Distance(returnLeg.Metres) km</summary>
+                                <p>@(pair.Booker.ReturnsToStart && pair.Supplier.ReturnsToStart ? "Both travelers return" : pair.Booker.ReturnsToStart ? "The booker returns" : "The supplier returns") from @returnLeg.From.Id to @returnLeg.To.Id.</p>
+                                <ol id="pair-return-path">
+                                    @foreach (var stop in returnLeg.Path)
+                                    {
+                                        <li>@stop.Id · @stop.Name</li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                        <h3 class="combined-heading">Combined total</h3>
+                        <dl>
+                            <div><dt>Total vehicle distance</dt><dd><span id="combined-distance">@Distance(pair.Metres)</span> km</dd></div>
+                            <div><dt>Estimated fuel</dt><dd><span id="combined-litres">@Number(pair.Litres, "N3")</span> L</dd></div>
+                            <div><dt>Fuel cost</dt><dd id="combined-fuel-cost">@Money(pair.FuelCost)</dd></div>
+                            <div><dt>Inventory value</dt><dd id="combined-inventory">@Money(pair.Inventory)</dd></div>
+                            <div class="grand-total"><dt>Fuel + inventory</dt><dd id="combined-total">@Money(pair.Total)</dd></div>
+                        </dl>
+                    </section>
+                }
+                else
+                {
+                <section class="costs card">
+                    <div class="panel-header"><h2>Trip costs</h2><span class="muted">PKR</span></div>
+                    <dl>
+                        <div><dt>Fuel efficiency</dt><dd>@Number(input.Efficiency, "0.###") km/L</dd></div>
+                        <div><dt>Estimated fuel</dt><dd><span id="fuel-litres">@Number(result.Litres, "N3")</span> L</dd></div>
+                        <div><dt>Fuel cost</dt><dd id="fuel-cost">@Money(result.FuelCost)</dd></div>
+                        <div><dt>Inventory value</dt><dd id="inventory-cost">@Money(input.Inventory)</dd></div>
+                        <div class="grand-total"><dt>Fuel + inventory</dt><dd id="total-cost">@Money(result.Combined)</dd></div>
+                    </dl>
+                </section>
+                }
+            }
+            else
+            {
+                <section class="overview empty card">
+                    <h2>Route estimate</h2><p>Choose your visits and calculate a route to see the itinerary, distance and cost.</p>
+                </section>
+            }
+            <p class="data-note"><span class="note-mark" aria-hidden="true">i</span>Distances come from the synthetic study dataset. They estimate travel between locations using scaled geographic distances.</p>
+        </aside>
+    </div>
+</main>
+<script type="application/json" id="planner-data">@Html.Raw(JsonSerializer.Serialize(clientData))</script>
+</body>
+</html>

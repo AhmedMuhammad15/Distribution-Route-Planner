@@ -1,0 +1,46 @@
+@model RoutePlanner.Models.PlannerPage
+@using RoutePlanner.Models
+@using System.Globalization
+@{
+    var rankings = LegRankings.From(Model.Result!);
+    long maximum = rankings.TotalLegs == 0 ? 0 : rankings.Longest[0].Leg.Metres;
+    string Km(long metres) => (metres / 1000m).ToString("0.000", CultureInfo.InvariantCulture);
+}
+<section class="card leg-rankings" id="leg-rankings" aria-labelledby="leg-rankings-title">
+    <div class="panel-header"><h2 id="leg-rankings-title">Leg distances</h2></div>
+    @if (rankings.TotalLegs == 0)
+    {
+        <p class="rank-intro">This result stays at the start location. There are no travel legs to rank.</p>
+    }
+    else
+    {
+        <p class="rank-intro">Up to three legs from this result in each graph. Both graphs use the same kilometre scale.</p>
+        @for (int panel = 0; panel < 2; panel++)
+        {
+            var group = panel == 0 ? rankings.Shortest : rankings.Longest;
+            var id = panel == 0 ? "shortest-legs" : "longest-legs";
+            <figure class="rank-chart" id="@id" aria-labelledby="@(id)-title">
+                <figcaption id="@(id)-title">@(panel == 0 ? "Shortest legs" : "Longest legs")</figcaption>
+                <ol>
+                    @foreach (var entry in group)
+                    {
+                        var leg = entry.Leg;
+                        var width = maximum == 0 ? 0 : 100m * leg.Metres / maximum;
+                        <li data-leg-number="@entry.Number" data-metres="@leg.Metres">
+                            <div class="rank-caption">
+                                <span class="rank-locations" title="@leg.From.Name → @leg.To.Name">@leg.From.Id <span aria-hidden="true">→</span><span class="rank-reader"> to </span> @leg.To.Id</span>
+                                <span class="rank-value">@Km(leg.Metres) km</span>
+                            </div>
+                            <div class="rank-track" aria-hidden="true"><span style="width:@(width.ToString("0.########", CultureInfo.InvariantCulture))%"></span></div>
+                            <span class="rank-leg">Leg @entry.Number@if (entry.ReturnLabel is not null) {<text> · @entry.ReturnLabel</text>}</span>
+                        </li>
+                    }
+                </ol>
+                @if (maximum > 0)
+                {
+                    <div class="rank-axis" aria-hidden="true"><span>0 km</span><span>@Km(maximum) km</span></div>
+                }
+            </figure>
+        }
+    }
+</section>

@@ -1,0 +1,106 @@
+@model RoutePlanner.Models.PlannerPage
+@using System.Globalization
+@{
+    var route = Model.Result!;
+    var facts = route.Complexity;
+    var check = route.Certificate;
+    var mode = route.Legs.Length == 0 ? "stationary" : facts.FixedOrder ? "fixed" : route.Exact ? "exact" : "heuristic";
+    var heading = mode switch
+    {
+        "stationary" => "Stationary trip",
+        "fixed" => "Fixed visit order",
+        "exact" => "Exact visit-order search",
+        _ => "Nearest-eligible heuristic"
+    };
+    string Count(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    string Km(long metres) => (metres / 1000m).ToString("N3", CultureInfo.InvariantCulture);
+    var vertices = Count(facts.VertexCount);
+    var minimumProven = facts.LowerBoundMetres == check.VerifiedMetres;
+    var limitKm = (check.VerifiedMetres + 999) / 1000;
+    var slack = limitKm * 1000 - check.VerifiedMetres;
+    var paired = route.Paired != null;
+}
+<section id="route-complexity" class="card complexity" aria-labelledby="complexity-title"
+         data-method="@mode" data-searches="@facts.DijkstraSearches" data-floyd-passes="@facts.FloydPasses"
+         data-vertices="@facts.VertexCount" data-free-groups="@facts.FreeGroups" data-fixed-order="@(facts.FixedOrder ? "true" : "false")"
+         data-scans="@facts.PathCandidatesScanned" data-verified-metres="@check.VerifiedMetres" data-lower-bound="@facts.LowerBoundMetres"
+         data-visits="@check.VisitsChecked" data-rules="@check.RulesChecked" data-segments="@check.SegmentsChecked"
+         data-return-metres="@check.ReturnMetres" data-return-segments="@check.ReturnSegmentsChecked"
+         data-complete-orders="@facts.CompleteOrdersEvaluated" data-pruned="@facts.OrderBranchesPruned"
+         data-scored="@facts.HeuristicCandidatesScored" data-selections="@facts.HeuristicSelections">
+    <div class="panel-header"><h2 id="complexity-title">Computational results</h2></div>
+    <p class="complexity-run">@heading · @(paired ? "Shared itinerary" : "Itinerary") · @Km(check.VerifiedMetres) km</p>
+    <dl class="complexity-classes">
+        <dt><span>P</span> Shortest paths</dt>
+        <dd>
+            @if (mode == "stationary")
+            {
+                <p>0 searches · 0 comparisons · 0 ms</p>
+            }
+            else if (facts.FloydPasses > 0)
+            {
+                <p>Floyd–Warshall · @vertices locations · O(V³)</p>
+                <p class="run-equation">@vertices × @Count(facts.VertexCount - 1) × @vertices = <strong>@Count(facts.PathCandidatesScanned)</strong> path comparisons</p>
+            }
+            else
+            {
+                <p>Dijkstra · @Count(facts.DijkstraSearches) @(facts.DijkstraSearches == 1 ? "source" : "sources") · @vertices locations · O(V²) per source</p>
+                <p class="run-equation">@Count(facts.DijkstraSearches) × @(vertices)² = <strong>@Count(facts.PathCandidatesScanned)</strong> matrix entries scanned</p>
+            }
+        </dd>
+        <dt><span>NP</span> Route verification</dt>
+        <dd>
+            <p>@Count(check.VisitsChecked) @(check.VisitsChecked == 1 ? "visit" : "visits") · @Count(check.RulesChecked) @(check.RulesChecked == 1 ? "rule" : "rules") · @Count(check.SegmentsChecked) @(check.SegmentsChecked == 1 ? "segment" : "segments") checked</p>
+            <p class="run-equation">
+                @if (route.Legs.Length is >= 2 and <= 4)
+                {
+                    @for (int i = 0; i < route.Legs.Length; i++)
+                    {
+                        <text>@Km(route.Legs[i].Metres) @(i + 1 == route.Legs.Length ? "=" : "+") </text>
+                    }
+                }
+                <strong>@Km(check.VerifiedMetres) km verified</strong>
+            </p>
+            @if (check.ReturnSegmentsChecked > 0)
+            {
+                <p>@route.Network.ReturnTravelers return · @Count(check.ReturnSegmentsChecked) @(check.ReturnSegmentsChecked == 1 ? "segment" : "segments") · @Km(check.ReturnMetres) km verified separately</p>
+            }
+        </dd>
+        <dt><span>NP-Complete</span> Distance limit (general case)</dt>
+        <dd>
+            <label class="limit-field" for="distance-limit">
+                <span>@(paired ? "Shared itinerary limit" : "Itinerary limit")</span>
+                <span class="numeric"><input id="distance-limit" type="number" inputmode="decimal" min="0" step="0.001" value="@limitKm" required /><span>km</span></span>
+            </label>
+            <output id="limit-decision" for="distance-limit" aria-live="polite">Yes · @Km(check.VerifiedMetres) ≤ @Km(limitKm * 1000) km · @Km(slack) km to spare</output>
+        </dd>
+        <dt><span>NP-Hard</span> Visit ordering (general case)</dt>
+        <dd>
+            @if (mode == "stationary")
+            {
+                <p>0 legs · 0 orders compared</p>
+            }
+            else if (facts.FixedOrder)
+            {
+                <p>1 permitted order · 0 alternatives · Fixed order in P</p>
+            }
+            else if (route.Exact)
+            {
+                <p>@Count(facts.FreeGroups) groups to arrange · @Count(facts.CompleteOrdersEvaluated) complete @(facts.CompleteOrdersEvaluated == 1 ? "order" : "orders") evaluated · @Count(facts.OrderBranchesPruned) @(facts.OrderBranchesPruned == 1 ? "branch" : "branches") pruned</p>
+            }
+            else
+            {
+                <p>@Count(facts.HeuristicCandidatesScored) candidates scored · @Count(facts.HeuristicSelections) selections</p>
+            }
+            @if (minimumProven)
+            {
+                <p class="run-equation"><strong>Minimum distance · @Km(check.VerifiedMetres) km</strong></p>
+            }
+            else
+            {
+                <p class="run-equation">Lower bound · @Km(facts.LowerBoundMetres) km</p>
+                <p><strong>Best found · @Km(check.VerifiedMetres) km</strong> · Optimality unproven</p>
+            }
+        </dd>
+    </dl>
+</section>

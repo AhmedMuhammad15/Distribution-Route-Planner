@@ -1,0 +1,43 @@
+@model RoutePlanner.Models.PlannerPage
+@using System.Text.Json
+@{
+    var network = Model.Result!.Network;
+}
+<section class="card nd-card" id="distribution-network" aria-labelledby="network-heading">
+    <div class="panel-header"><h2 id="network-heading">Route network</h2>
+        <button class="nd-view-button" type="button" id="network-full" aria-haspopup="dialog" aria-controls="network-dialog" hidden>Full screen</button>
+    </div>
+    <p class="nd-intro">@network.Nodes.Length locations in this scope. Zoom in or choose a location to read its ID in a dense area.</p>
+    <div id="network-home">
+        <div id="network-panel" hidden>
+            <div class="nd-tools">
+                <div class="nd-tabs" role="group" aria-label="Network view">
+                    <button id="network-all" type="button" aria-pressed="true">Full network</button>
+                    <button id="network-route" type="button" aria-pressed="false">Route only</button>
+                </div>
+                <div class="nd-zoom" role="group" aria-label="Zoom controls">
+                    <button id="network-zoom-out" type="button" aria-label="Zoom out">−</button>
+                    <button id="network-zoom-in" type="button" aria-label="Zoom in">+</button>
+                    <button id="network-fit" type="button">Fit</button>
+                </div>
+            </div>
+            <svg id="network-svg" tabindex="0" role="group" aria-label="Branch and customer network. Drag to pan or use the arrow keys. Use plus and minus to zoom."></svg>
+            <div class="nd-info">
+                <ul class="nd-legend" aria-label="Network legend">
+                    <li><i class="nd-key-branch"></i>Branch</li><li><i class="nd-key-customer"></i>Customer</li>
+                    <li><i class="nd-key-route"></i>Calculated route</li>
+                    @if (network.ReturnPath.Length > 1) { <li><i class="nd-key-return"></i>@network.ReturnTravelers return</li> }
+                    <li id="network-context-key"><i class="nd-key-tree"></i>Network link</li>
+                </ul>
+                <div class="nd-inspector"><label for="network-location">Inspect location</label><select id="network-location"></select></div>
+                <p id="network-detail" aria-live="polite"></p>
+                <details class="nd-explain"><summary>How to read this network</summary><p>Each dot is a location. The faint links form a minimum spanning tree of the eligible locations using their dataset distances. The highlighted lines follow the actual trip, including transit locations. Spacing is schematic. Select a connection to see its kilometres.</p></details>
+            </div>
+        </div>
+    </div>
+    <dialog class="nd-dialog" id="network-dialog" aria-labelledby="nd-full-title">
+        <div class="nd-dialog-head"><h2 id="nd-full-title">Route network</h2><button type="button" id="network-close" class="nd-view-button" autofocus>Exit full screen</button></div>
+    </dialog>
+    <noscript><p class="nd-intro">Enable JavaScript to explore the network. The visit order and distance charts are listed below.</p></noscript>
+    <script type="application/json" id="network-data">@Html.Raw(JsonSerializer.Serialize(network, JsonSerializerOptions.Web))</script>
+</section>

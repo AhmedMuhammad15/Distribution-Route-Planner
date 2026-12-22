@@ -1,0 +1,21 @@
+.leg-rankings { min-width: 0; }
+.leg-rankings .panel-header { padding-bottom: 8px; }
+.rank-intro { margin: 0 24px 18px; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.rank-chart { margin: 0 24px; padding: 17px 0 18px; border-top: 1px solid var(--border); }
+.rank-chart figcaption { font-weight: 650; color: var(--ink); margin-bottom: 14px; }
+.rank-chart ol { list-style: none; padding: 0; margin: 0; }
+.rank-chart li + li { margin-top: 12px; }
+.rank-caption, .rank-axis { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rank-locations { font-weight: 600; font-size: .87rem; }
+.rank-locations [aria-hidden] { font-weight: 400; color: var(--muted); }
+.rank-value { font-variant-numeric: tabular-nums; font-size: .86rem; font-weight: 600; }
+.rank-track { width: 100%; height: 8px; margin: 5px 0 3px; background: #edf1e9; border-radius: 3px; overflow: hidden; }
+.rank-track > span { display: block; height: 100%; background: #39715e; border-radius: inherit; }
+#longest-legs .rank-track > span { background: #a36830; }
+.rank-leg, .rank-axis { color: var(--muted); font-size: .78rem; }
+.rank-axis { border-top: 1px solid #c9d2c8; padding-top: 4px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.rank-reader { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 530px) {
+    .rank-chart { margin-inline: 16px; }
+    .rank-intro { margin-inline: 16px; }
+}

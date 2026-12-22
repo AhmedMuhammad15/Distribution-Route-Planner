@@ -1,0 +1,56 @@
+.nd-card {min-width:0; overflow:hidden}
+.nd-card .panel-header {padding-bottom:6px}
+.nd-view-button {
+    white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 36px; border: 1px solid #b7cbb9; border-radius: 7px;
+    background: #edf3ea; color: #24543c; padding: 7px 12px; font-size: .85rem; font-weight: 600;
+}
+.nd-view-button:hover { background: #dcebd8; }
+.nd-intro {padding:0 24px 14px;color:var(--muted);font-size:.86rem;line-height:1.45}
+.nd-tools,.nd-dialog-head {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.nd-tools {padding:0 18px 10px}
+.nd-tabs,.nd-zoom {display:inline-flex;align-items:center;gap:2px}
+.nd-tabs {background:#edf2ec;border-radius:6px;padding:3px}
+.nd-tools button {color:#365245;background:transparent;border-radius:4px;min-height:30px;padding:3px 9px;font-size:.82rem;font-weight:600}
+.nd-tabs [aria-pressed=true] {color:#173e30;background:white;box-shadow:0 1px 3px #1b36262b}
+.nd-zoom button {border:1px solid #cfdbd2;background:white;min-width:32px}
+#network-svg {display:block;width:100%;height:clamp(270px,32vw,365px);background:#fafbf7;border-block:1px solid #e1e6dc;touch-action:none;cursor:grab}
+#network-svg:active {cursor:grabbing}
+.nd-edge {fill:none;vector-effect:non-scaling-stroke;cursor:pointer}
+.nd-tree {stroke:#a4b3a3;stroke-width:1.05}
+.nd-route {stroke:#12635b;stroke-width:2.35}
+.nd-return {stroke:#9b4673;stroke-width:4.8;stroke-dasharray:6 4}
+.nd-dot {cursor:pointer;stroke:#fff;vector-effect:non-scaling-stroke;stroke-width:.65px}
+.nd-customer {fill:#7d9284;r:var(--point)}
+.nd-branch {fill:#d99336;r:var(--branch)}
+.nd-on-route {stroke:#0b574e;stroke-width:1.3px}
+.nd-service {fill:#f1fcf8;stroke:#0b665d;stroke-width:2px;r:var(--service)}
+.nd-service.nd-branch {fill:#eda754}
+.nd-endpoint {fill:#0d675d;stroke:white;stroke-width:1.25px;r:var(--terminal)}
+.nd-node-label {text-rendering:geometricPrecision;font:600 var(--label-font) Consolas,"Liberation Mono",monospace;fill:#253f34;stroke:#fafbf7;stroke-width:.22em;stroke-linejoin:round;paint-order:stroke;pointer-events:none}
+.nd-node-label.nd-inspected {fill:#0b5548;text-decoration:underline}
+.nd-ring {fill:none;stroke:#323f37;stroke-width:1.5px;stroke-dasharray:2 2;vector-effect:non-scaling-stroke;pointer-events:none}
+.nd-info {padding:12px 20px 16px}
+.nd-legend {display:flex;align-items:center;gap:6px 13px;flex-wrap:wrap;margin:0 0 12px;padding:0;list-style:none;color:#475c51;font-size:.77rem}
+.nd-legend li {display:flex;align-items:center;gap:5px}
+.nd-legend i {display:inline-block;flex:none}
+.nd-key-branch,.nd-key-customer {border-radius:100%}
+.nd-key-branch {width:10px;height:10px;background:#d99336}
+.nd-key-customer {width:7px;height:7px;background:#7d9284}
+.nd-key-tree,.nd-key-route,.nd-key-return {width:17px;border-top:1px solid #95a593}
+.nd-key-route {border-top:3px solid #12635b}
+.nd-key-return {border-top:3px dashed #9b4673}
+.nd-inspector {display:flex;align-items:center;gap:9px;font-size:.82rem;font-weight:650;flex-wrap:wrap}
+.nd-inspector select {flex:1;min-width:10em;width:100%;height:34px;max-width:32rem;font-size:.85rem}
+#network-detail,.nd-explain {font-size:.8rem;line-height:1.45;color:#43594a;margin-top:7px;overflow-wrap:anywhere}
+.nd-explain summary {color:#315743;text-decoration:underline;text-underline-offset:2px}
+.nd-explain p {margin-top:4px;max-width:72ch}
+.nd-dialog {inset:0;margin:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;border:0;padding:0;color:var(--ink);background:white}
+.nd-dialog[open] {display:flex;flex-direction:column;overflow:auto}
+.nd-dialog-head {padding:12px 20px}
+.nd-dialog-head h2 {font-size:1.2rem}
+.nd-dialog #network-panel {flex:1;min-height:0;display:flex;flex-direction:column}
+.nd-dialog #network-svg {flex:1 0 145px;min-height:145px;height:auto}
+.nd-dialog .nd-tools {padding-top:2px}
+body:has(.nd-dialog[open]) {overflow:hidden}
+@media (max-width:520px) {.nd-tools,.nd-info,.nd-dialog-head {padding-left:12px;padding-right:12px}.nd-intro {padding-inline:16px}.nd-legend {gap:5px 10px}}
